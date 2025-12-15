@@ -37,6 +37,8 @@ const DroneTelemetryDashboard = () => {
     pm: { vbat: 0 },
   });
 
+  const [isConnected, setIsConnected] = useState(false);
+
   const [accHistory, setAccHistory] = useState<AccPoint[]>([]);
   const [gyroHistory, setGyroHistory] = useState<GyroPoint[]>([]);
   const [altitudeHistory, setAltitudeHistory] = useState<AltitudePoint[]>([]);
@@ -230,61 +232,56 @@ const DroneTelemetryDashboard = () => {
 
   // Mock WebSocket connection
   useEffect(() => {
-    const generateMockData = (): Telemetry => {
-      const timestamp = Date.now();
-      return {
-        acc: {
-          x: Math.sin(timestamp / 1000) * 200 + Math.random() * 50,
-          y: Math.cos(timestamp / 1000) * 150 + Math.random() * 40,
-          z: 2048 + Math.random() * 100,
-        },
-        gyro: {
-          x: Math.sin(timestamp / 800) * 20 + Math.random() * 5,
-          y: Math.cos(timestamp / 900) * 15 + Math.random() * 4,
-          z: Math.sin(timestamp / 1200) * 10 + Math.random() * 3,
-        },
-        stabilizer: {
-          roll: Math.sin(timestamp / 1500) * 10,
-          pitch: Math.cos(timestamp / 1300) * 8,
-          yaw: (timestamp / 100) % 360 - 180,
-        },
-        range: {
-          zrange: 13 + Math.sin(timestamp / 2000) * 5,
-        },
-        stateEstimate: {
-          z: 0.5 + Math.sin(timestamp / 2000) * 0.4,
-          vz: Math.cos(timestamp / 1500) * 0.1,
-        },
-        pm: {
-          vbat: 3.8 - ((timestamp % 60000) / 60000) * 0.3,
-        },
-      };
+    const url = "http://localhost:8000/telemetry";
+
+    let inFlight = false;
+    const controller = new AbortController();
+
+    const pollOnce = async () => {
+      if (inFlight) return;
+      inFlight = true;
+
+      try {
+        const res = await fetch(url, {
+          method: "GET",
+          signal: controller.signal,
+          cache: "no-store",
+        });
+
+        if (!res.ok) {
+          setIsConnected(false);
+          return;
+        }
+
+        const parsed = await res.json();
+        const data: Telemetry = (parsed?.telemetry ?? parsed?.data ?? parsed) as Telemetry;
+
+        if (!data || !data.acc || !data.gyro || !data.stabilizer || !data.stateEstimate || !data.range || !data.pm) {
+          setIsConnected(false);
+          return;
+        }
+
+        const now = Date.now();
+        setIsConnected(true);
+        setTelemetry(data);
+
+        setAccHistory((prev) => [...prev, { time: now, ...data.acc }].slice(-50));
+        setGyroHistory((prev) => [...prev, { time: now, ...data.gyro }].slice(-50));
+        setAltitudeHistory((prev) => [...prev, { time: now, z: data.stateEstimate.z, vz: data.stateEstimate.vz }].slice(-50));
+      } catch {
+        setIsConnected(false);
+      } finally {
+        inFlight = false;
+      }
     };
 
-    const interval = window.setInterval(() => {
-      const data = generateMockData();
-      setTelemetry(data);
+    void pollOnce();
+    const interval = window.setInterval(pollOnce, 200);
 
-      setAccHistory((prev) => {
-        const newData = [...prev, { time: Date.now(), ...data.acc }].slice(-50);
-        return newData;
-      });
-
-      setGyroHistory((prev) => {
-        const newData = [...prev, { time: Date.now(), ...data.gyro }].slice(-50);
-        return newData;
-      });
-
-      setAltitudeHistory((prev) => {
-        const newData = [
-          ...prev,
-          { time: Date.now(), z: data.stateEstimate.z, vz: data.stateEstimate.vz },
-        ].slice(-50);
-        return newData;
-      });
-    }, 100);
-
-    return () => clearInterval(interval);
+    return () => {
+      controller.abort();
+      window.clearInterval(interval);
+    };
   }, []);
 
   const getBatteryColor = (voltage: number) => {
@@ -300,9 +297,19 @@ const DroneTelemetryDashboard = () => {
           <h1 className="text-4xl font-bold bg-gradient-to-r from-blue-400 to-purple-500 bg-clip-text text-transparent">
             Drone Telemetry Dashboard
           </h1>
-          <div className="flex items-center gap-2 px-4 py-2 bg-green-500/20 border border-green-500/50 rounded-lg">
-            <Radio className="w-5 h-5 text-green-500 animate-pulse" />
-            <span className="text-green-500 font-semibold">Connected</span>
+          <div
+            className={`flex items-center gap-2 px-4 py-2 rounded-lg border ${
+              isConnected
+                ? "bg-green-500/20 border-green-500/50"
+                : "bg-red-500/20 border-red-500/50"
+            }`}
+          >
+            <Radio
+              className={`w-5 h-5 ${isConnected ? "text-green-500 animate-pulse" : "text-red-500"}`}
+            />
+            <span className={`${isConnected ? "text-green-500" : "text-red-500"} font-semibold`}>
+              {isConnected ? "Connected" : "Disconnected"}
+            </span>
           </div>
         </div>
 
