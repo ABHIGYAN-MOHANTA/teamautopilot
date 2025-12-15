@@ -27,6 +27,62 @@ type AccPoint = { time: number; x: number; y: number; z: number };
 type GyroPoint = { time: number; x: number; y: number; z: number };
 type AltitudePoint = { time: number; z: number; vz: number };
 
+const toNumber = (value: unknown): number => {
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value === "string") {
+    const parsed = Number.parseFloat(value);
+    return Number.isFinite(parsed) ? parsed : 0;
+  }
+  return 0;
+};
+
+const asRecord = (value: unknown): Record<string, unknown> => {
+  if (value != null && typeof value === "object") return value as Record<string, unknown>;
+  return {};
+};
+
+const getProp = (value: unknown, key: string): unknown => {
+  const obj = asRecord(value);
+  return obj[key];
+};
+
+const sanitizeTelemetry = (raw: unknown): Telemetry => {
+  const acc = asRecord(getProp(raw, "acc"));
+  const gyro = asRecord(getProp(raw, "gyro"));
+  const stabilizer = asRecord(getProp(raw, "stabilizer"));
+  const range = asRecord(getProp(raw, "range"));
+  const stateEstimate = asRecord(getProp(raw, "stateEstimate"));
+  const pm = asRecord(getProp(raw, "pm"));
+
+  return {
+    acc: {
+      x: toNumber(acc["x"]),
+      y: toNumber(acc["y"]),
+      z: toNumber(acc["z"]),
+    },
+    gyro: {
+      x: toNumber(gyro["x"]),
+      y: toNumber(gyro["y"]),
+      z: toNumber(gyro["z"]),
+    },
+    stabilizer: {
+      roll: toNumber(stabilizer["roll"]),
+      pitch: toNumber(stabilizer["pitch"]),
+      yaw: toNumber(stabilizer["yaw"]),
+    },
+    range: {
+      zrange: toNumber(range["zrange"]),
+    },
+    stateEstimate: {
+      z: toNumber(stateEstimate["z"]),
+      vz: toNumber(stateEstimate["vz"]),
+    },
+    pm: {
+      vbat: toNumber(pm["vbat"]),
+    },
+  };
+};
+
 const DroneTelemetryDashboard = () => {
   const [telemetry, setTelemetry] = useState<Telemetry>({
     acc: { x: 0, y: 0, z: 0 },
@@ -232,7 +288,7 @@ const DroneTelemetryDashboard = () => {
 
   // Mock WebSocket connection
   useEffect(() => {
-    const url = "http://localhost:8000/telemetry";
+    const url = "http://172.30.32.236:8000/telemetry";
 
     let inFlight = false;
     const controller = new AbortController();
@@ -254,12 +310,13 @@ const DroneTelemetryDashboard = () => {
         }
 
         const parsed = await res.json();
-        const data: Telemetry = (parsed?.telemetry ?? parsed?.data ?? parsed) as Telemetry;
-
-        if (!data || !data.acc || !data.gyro || !data.stabilizer || !data.stateEstimate || !data.range || !data.pm) {
+        const raw = parsed?.telemetry ?? parsed?.data ?? parsed;
+        if (!raw || typeof raw !== "object") {
           setIsConnected(false);
           return;
         }
+
+        const data = sanitizeTelemetry(raw);
 
         const now = Date.now();
         setIsConnected(true);
@@ -295,7 +352,7 @@ const DroneTelemetryDashboard = () => {
       <div className="max-w-7xl mx-auto">
         <div className="flex items-center justify-between mb-8">
           <h1 className="text-4xl font-bold bg-gradient-to-r from-blue-400 to-purple-500 bg-clip-text text-transparent">
-            Drone Telemetry Dashboard
+            Team 1 - Autopilot Dashboard [Section 29]
           </h1>
           <div
             className={`flex items-center gap-2 px-4 py-2 rounded-lg border ${
@@ -351,7 +408,7 @@ const DroneTelemetryDashboard = () => {
               <span className="text-slate-400">Range</span>
             </div>
             <div className="text-3xl font-bold text-orange-400">
-              {telemetry.range.zrange.toFixed(1)}m
+              {(telemetry.range.zrange / 10.0).toFixed(1)}cm
             </div>
           </div>
         </div>
