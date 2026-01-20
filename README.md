@@ -224,6 +224,16 @@ python3 test.py
 
 ---
 
+### 10. Run the Dashboard
+
+```bash
+git clone https://github.com/ABHIGYAN-MOHANTA/teamautopilot/
+cd teamautopilot
+npm install
+npm run dev
+```
+---
+
 ## What This Script Does
 
 1. Connects to the drone
@@ -236,3 +246,7 @@ python3 test.py
 
 
 **Happy flying 🚁**
+
+
+
+
